@@ -157,7 +157,25 @@ export function useCarwashWs(mockMode = false) {
   }, [upsertVehicle])
 
   // ── Ciclo de vida del WebSocket ──────────────────────────────────────
-  const connect = useCallback(() => {
+  function scheduleReconnect() {
+    if (reconnectAttempts.current >= MAX_RECONNECT_ATTEMPTS) {
+      console.warn("[WS] Máximo de intentos de reconexión alcanzado")
+      return
+    }
+    const delay = Math.min(
+      RECONNECT_INTERVAL * Math.pow(1.5, reconnectAttempts.current),
+      30000
+    )
+    reconnectAttempts.current += 1
+    console.log(
+      `[WS] Reconectando en ${Math.round(delay / 1000)}s (intento ${reconnectAttempts.current})`
+    )
+    reconnectTimeout.current = setTimeout(() => {
+      connect()
+    }, delay)
+  }
+
+  function connect() {
     if (!isMounted.current) return
     if (wsRef.current?.readyState === WebSocket.OPEN) return
 
@@ -199,27 +217,7 @@ export function useCarwashWs(mockMode = false) {
       setState((prev) => ({ ...prev, status: "disconnected" }))
       scheduleReconnect()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [upsertVehicle])
-
-  const scheduleReconnect = useCallback(() => {
-    if (reconnectAttempts.current >= MAX_RECONNECT_ATTEMPTS) {
-      console.warn("[WS] Máximo de intentos de reconexión alcanzado")
-      return
-    }
-    const delay = Math.min(
-      RECONNECT_INTERVAL * Math.pow(1.5, reconnectAttempts.current),
-      30000
-    )
-    reconnectAttempts.current += 1
-    console.log(
-      `[WS] Reconectando en ${Math.round(delay / 1000)}s (intento ${reconnectAttempts.current})`
-    )
-    reconnectTimeout.current = setTimeout(() => {
-      connect()
-    }, delay)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }
 
   const sendAction = useCallback((action: WsAction) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -230,7 +228,7 @@ export function useCarwashWs(mockMode = false) {
     }
   }, [])
 
-  const disconnect = useCallback(() => {
+  function disconnect() {
     if (reconnectTimeout.current) {
       clearTimeout(reconnectTimeout.current)
       reconnectTimeout.current = null
@@ -241,20 +239,25 @@ export function useCarwashWs(mockMode = false) {
       wsRef.current = null
     }
     setState((prev) => ({ ...prev, status: "disconnected" }))
-  }, [])
+  }
 
   // ── Ciclo de vida ────────────────────────────────────────────────────
   useEffect(() => {
     isMounted.current = true
 
+    let mockTimer: ReturnType<typeof setTimeout> | null = null
+
     if (mockMode) {
-      startMockSimulation()
+      mockTimer = setTimeout(() => {
+        startMockSimulation()
+      }, 0)
     } else {
       connect()
     }
 
     return () => {
       isMounted.current = false
+      if (mockTimer) clearTimeout(mockTimer)
       if (mockIntervalRef.current) clearInterval(mockIntervalRef.current)
       disconnect()
     }
@@ -276,6 +279,11 @@ export function useCarwashWs(mockMode = false) {
       .length,
   }
 
+  const reconnect = useCallback(() => {
+    connect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   return {
     sessionId: state.sessionId,
     estado: state.estado,
@@ -285,6 +293,6 @@ export function useCarwashWs(mockMode = false) {
     stats,
     sendAction,
     disconnect,
-    reconnect: connect,
+    reconnect,
   }
 }
